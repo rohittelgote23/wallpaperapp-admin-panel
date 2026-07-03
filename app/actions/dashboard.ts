@@ -5,6 +5,23 @@ import { getAdminDb } from "@/lib/firebase/admin";
 export async function getDashboardStats(projectId: string) {
     try {
         const db = getAdminDb(projectId);
+        
+        // Fetch single aggregate document - ONLY 1 READ COST!
+        const statsDoc = await db.collection("metadata").doc("stats").get();
+        
+        if (statsDoc.exists) {
+            const data = statsDoc.data();
+            return {
+                totalWallpapers: data?.totalWallpapers || 0,
+                totalCategories: data?.totalCategories || 0,
+                totalDownloads: data?.totalDownloads || 0,
+                totalLikes: data?.totalLikes || 0,
+                totalViews: data?.totalViews || 0,
+            };
+        }
+        
+        // Fallback (only on initial setup / first run): compute and cache
+        console.warn("Stats document missing. Computing stats (expensive scan fallback)...");
         const [wallpapersSnap, categoriesSnap] = await Promise.all([
             db.collection("Wallpapers").get(),
             db.collection("Categories").get(),
@@ -16,12 +33,24 @@ export async function getDashboardStats(projectId: string) {
         const totalLikes = wallpapers.reduce((sum: any, w: any) => sum + (w.likes || 0), 0);
         const totalViews = wallpapers.reduce((sum: any, w: any) => sum + (w.views || 0), 0);
 
-        return {
+        const calculatedStats = {
             totalWallpapers: wallpapersSnap.size,
             totalCategories: categoriesSnap.size,
             totalDownloads,
             totalLikes,
             totalViews,
+            updatedAt: new Date().toISOString()
+        };
+
+        // Cache it for subsequent requests
+        await db.collection("metadata").doc("stats").set(calculatedStats);
+
+        return {
+            totalWallpapers: calculatedStats.totalWallpapers,
+            totalCategories: calculatedStats.totalCategories,
+            totalDownloads: calculatedStats.totalDownloads,
+            totalLikes: calculatedStats.totalLikes,
+            totalViews: calculatedStats.totalViews,
         };
     } catch (error) {
         console.error("Error getting dashboard stats:", error);

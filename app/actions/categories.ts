@@ -33,20 +33,10 @@ export async function getCategories(
                 order: data.order || 0,
                 isActive: data.isActive ?? true,
                 isVirtual: data.isVirtual ?? false,
+                wallpaperCount: data.wallpaperCount || 0, // Retrieved in O(1) read from field
                 createdAt: data.createdAt?.toDate?.()?.toISOString() || new Date().toISOString(),
             };
         }) as Category[];
-
-        // Compute wallpaper counts in parallel
-        const wallpapersCollection = db.collection("Wallpapers");
-        const countPromises = data.map(async (cat) => {
-            const countSnap = await wallpapersCollection
-                .where("categoryIds", "array-contains", cat.id)
-                .count()
-                .get();
-            cat.wallpaperCount = countSnap.data().count;
-        });
-        await Promise.all(countPromises);
 
         return { data, total };
     } catch (error) {
@@ -102,18 +92,33 @@ export async function createCategory(
         delete (categoryData as any).id;
 
         const db = getAdminDb(projectId);
+        const batch = db.batch();
+        let catRef;
+
         if (data.id) {
-            await db
-                .collection("Categories")
-                .doc(data.id)
-                .set(categoryData);
-            return data.id;
+            catRef = db.collection("Categories").doc(data.id);
+            const doc = await catRef.get();
+            batch.set(catRef, categoryData);
+            
+            // Only increment totalCategories if we are creating a new one
+            if (!doc.exists) {
+                const statsRef = db.collection("metadata").doc("stats");
+                batch.set(statsRef, {
+                    totalCategories: admin.firestore.FieldValue.increment(1)
+                }, { merge: true });
+            }
         } else {
-            const docRef = await db
-                .collection("Categories")
-                .add(categoryData);
-            return docRef.id;
+            catRef = db.collection("Categories").doc();
+            batch.set(catRef, categoryData);
+            
+            const statsRef = db.collection("metadata").doc("stats");
+            batch.set(statsRef, {
+                totalCategories: admin.firestore.FieldValue.increment(1)
+            }, { merge: true });
         }
+
+        await batch.commit();
+        return catRef.id;
     } catch (error) {
         console.error("Error creating category:", error);
         throw new Error("Failed to create category");
@@ -143,10 +148,16 @@ export async function deleteCategory(
 ): Promise<void> {
     try {
         const db = getAdminDb(projectId);
-        await db
-            .collection("Categories")
-            .doc(categoryId)
-            .delete();
+        const batch = db.batch();
+        const catRef = db.collection("Categories").doc(categoryId);
+        batch.delete(catRef);
+
+        const statsRef = db.collection("metadata").doc("stats");
+        batch.set(statsRef, {
+            totalCategories: admin.firestore.FieldValue.increment(-1)
+        }, { merge: true });
+
+        await batch.commit();
     } catch (error) {
         console.error("Error deleting category:", error);
         throw new Error("Failed to delete category");

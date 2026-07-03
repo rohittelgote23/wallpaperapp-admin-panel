@@ -13,9 +13,10 @@ export async function getUsers(
         const db = getAdminDb(projectId);
         const usersCollection = db.collection("users");
 
-        // If searching, fetch all and filter client-side (Firestore limitation for email search)
+        // If searching, fetch a capped subset of the most recent users first to prevent high 
+        // read costs and memory bloat on large collections, then search/filter client-side.
         if (search) {
-            const snapshot = await usersCollection.get();
+            const snapshot = await usersCollection.limit(300).get();
             const allUsers = snapshot.docs.map((doc: any) => {
                 const data = doc.data();
                 return {

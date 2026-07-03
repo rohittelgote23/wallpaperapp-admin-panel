@@ -26,10 +26,10 @@ export async function getWallpapers(projectId: string, filters?: {
         const page = filters?.page || 1;
         const limit = filters?.limit || 15;
 
-        // If searching, we must fetch all matching documents first because Firestore 
-        // doesn't support full-text search. Then we paginate client-side.
+        // If searching, we fetch a capped subset of the most recent documents first to prevent high 
+        // read costs and memory bloat on large collections, then search/filter client-side.
         if (filters?.search) {
-            const snapshot = await query.get();
+            const snapshot = await query.limit(300).get();
             let allWallpapers = snapshot.docs.map((doc: any) => {
                 const data = doc.data();
                 return {
@@ -163,6 +163,10 @@ export async function createWallpaper(
     data: WallpaperFormData
 ): Promise<string> {
     try {
+        const db = getAdminDb(projectId);
+        const batch = db.batch();
+        const docRef = db.collection("Wallpapers").doc();
+
         const wallpaperData = {
             ...data,
             downloads: 0,
@@ -171,11 +175,25 @@ export async function createWallpaper(
             createdAt: admin.firestore.Timestamp.now(),
         };
 
-        const db = getAdminDb(projectId);
-        const docRef = await db
-            .collection("Wallpapers")
-            .add(wallpaperData);
+        batch.set(docRef, wallpaperData);
 
+        // Update global stats
+        const statsRef = db.collection("metadata").doc("stats");
+        batch.set(statsRef, {
+            totalWallpapers: admin.firestore.FieldValue.increment(1)
+        }, { merge: true });
+
+        // Update category counts
+        if (data.categoryIds && data.categoryIds.length > 0) {
+            data.categoryIds.forEach((catId: string) => {
+                const catRef = db.collection("Categories").doc(catId);
+                batch.set(catRef, {
+                    wallpaperCount: admin.firestore.FieldValue.increment(1)
+                }, { merge: true });
+            });
+        }
+
+        await batch.commit();
         return docRef.id;
     } catch (error) {
         console.error("Error creating wallpaper:", error);
@@ -190,10 +208,43 @@ export async function updateWallpaper(
 ): Promise<void> {
     try {
         const db = getAdminDb(projectId);
-        await db
-            .collection("Wallpapers")
-            .doc(wallpaperId)
-            .update(data);
+        const wallpaperRef = db.collection("Wallpapers").doc(wallpaperId);
+
+        // If categoryIds are changing, update the counters
+        if (data.categoryIds) {
+            const doc = await wallpaperRef.get();
+            if (doc.exists) {
+                const oldData = doc.data();
+                const oldCategoryIds: string[] = oldData?.categoryIds || [];
+                const newCategoryIds: string[] = data.categoryIds;
+
+                const removedCategories = oldCategoryIds.filter(id => !newCategoryIds.includes(id));
+                const addedCategories = newCategoryIds.filter(id => !oldCategoryIds.includes(id));
+
+                const batch = db.batch();
+                batch.update(wallpaperRef, data);
+
+                removedCategories.forEach((catId) => {
+                    const catRef = db.collection("Categories").doc(catId);
+                    batch.set(catRef, {
+                        wallpaperCount: admin.firestore.FieldValue.increment(-1)
+                    }, { merge: true });
+                });
+
+                addedCategories.forEach((catId) => {
+                    const catRef = db.collection("Categories").doc(catId);
+                    batch.set(catRef, {
+                        wallpaperCount: admin.firestore.FieldValue.increment(1)
+                    }, { merge: true });
+                });
+
+                await batch.commit();
+                return;
+            }
+        }
+
+        // Otherwise just update normally
+        await wallpaperRef.update(data);
     } catch (error) {
         console.error("Error updating wallpaper:", error);
         throw new Error("Failed to update wallpaper");
@@ -206,10 +257,34 @@ export async function deleteWallpaper(
 ): Promise<void> {
     try {
         const db = getAdminDb(projectId);
-        await db
-            .collection("Wallpapers")
-            .doc(wallpaperId)
-            .delete();
+        // We first need to get the wallpaper to know its categoryIds
+        const wallpaperRef = db.collection("Wallpapers").doc(wallpaperId);
+        const doc = await wallpaperRef.get();
+        if (!doc.exists) return;
+
+        const data = doc.data();
+        const categoryIds = data?.categoryIds || [];
+
+        const batch = db.batch();
+        batch.delete(wallpaperRef);
+
+        // Update global stats
+        const statsRef = db.collection("metadata").doc("stats");
+        batch.set(statsRef, {
+            totalWallpapers: admin.firestore.FieldValue.increment(-1)
+        }, { merge: true });
+
+        // Update category counts
+        if (categoryIds.length > 0) {
+            categoryIds.forEach((catId: string) => {
+                const catRef = db.collection("Categories").doc(catId);
+                batch.set(catRef, {
+                    wallpaperCount: admin.firestore.FieldValue.increment(-1)
+                }, { merge: true });
+            });
+        }
+
+        await batch.commit();
     } catch (error) {
         console.error("Error deleting wallpaper:", error);
         throw new Error("Failed to delete wallpaper");
