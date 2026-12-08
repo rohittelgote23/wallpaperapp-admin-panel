@@ -117,8 +117,10 @@ export default function CategoryDetailsView({ categoryId }: CategoryDetailsViewP
 
         try {
             await deleteWallpaper(projectId, wallpaperToDelete);
+            invalidateCategoryCache(projectId);
             setDeleteWallpaperDialogOpen(false);
             setWallpaperToDelete(null);
+            setCategoryVersion((value) => value + 1);
             reset();
         } catch (error) {
             console.error("Error deleting wallpaper:", error);

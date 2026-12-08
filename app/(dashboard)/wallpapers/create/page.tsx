@@ -9,6 +9,7 @@ import { WallpaperInput } from "@/lib/validations/wallpaper";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { invalidateCategoryCache } from "@/hooks/use-categories";
 
 export default function CreateWallpaperPage() {
     const router = useRouter();
@@ -25,6 +26,7 @@ export default function CreateWallpaperPage() {
         setError("");
         try {
             await createWallpaper(activeConfig.firebase.projectId, data);
+            invalidateCategoryCache(activeConfig.firebase.projectId);
             router.push("/wallpapers");
         } catch (submitError) {
             console.error("Error creating wallpaper:", submitError instanceof Error ? submitError.message : "Unknown error");

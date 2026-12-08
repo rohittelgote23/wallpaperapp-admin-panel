@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { invalidateCategoryCache } from "@/hooks/use-categories";
 
 export default function EditWallpaperPage() {
     const [wallpaper, setWallpaper] = useState<Wallpaper | null>(null);
@@ -52,6 +53,7 @@ export default function EditWallpaperPage() {
                 params.id as string,
                 data
             );
+            invalidateCategoryCache(activeConfig.firebase.projectId);
             router.push("/wallpapers");
         } catch (submitError) {
             console.error("Error updating wallpaper:", submitError instanceof Error ? submitError.message : "Unknown error");

@@ -82,7 +82,8 @@ export async function getUsers(
         const countSnapshot = await baseQuery.count().get();
         const total = countSnapshot.data().count;
 
-        let query = baseQuery.orderBy(admin.firestore.FieldPath.documentId(), "desc");
+        // Ascending __name__ uses Firestore's default single-field index across projects.
+        let query = baseQuery.orderBy(admin.firestore.FieldPath.documentId(), "asc");
         const cursorPath = decodeCursor(cursor, queryKey, "users");
         if (cursorPath) {
             const lastDoc = await db.doc(cursorPath).get();

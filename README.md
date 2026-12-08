@@ -7,6 +7,7 @@ Admin panel for managing wallpaper content in two Firebase projects (Lumio and B
 - App configs are read from environment variables (`NEXT_PUBLIC_LUMIO_*` and `NEXT_PUBLIC_BHIM_*`) in `lib/config/apps.ts`. There is no Settings page: edit `.env.local` and restart the server.
 - Sign-in is always performed against the **Lumio auth project** (`lumiowalls` by default). After Firebase email/password sign-in, the ID token is posted to `/api/session`, verified with the Admin SDK, and accepted only if `admin_users/{uid}` exists in that project.
 - The session is an `adminSession` **httpOnly**, `SameSite=Lax` cookie (5 days; `Secure` in production). Server actions independently call `requireAdmin(projectId)` and validate input with server-side zod schemas before touching Firestore.
+- Admin access is tied to the current Firebase Auth UID, not just the email. If an admin user is deleted and recreated in Firebase Auth, rerun `npm run grant-admin -- --email=...` to move the `admin_users/{uid}` grant.
 - Server actions may target only the two allowlisted projects (`lumiowalls` and `dhamma-walls` by default), and need the matching server-only Admin SDK credentials.
 
 ## Firestore schema
@@ -53,9 +54,10 @@ Maintenance scripts (Node + `firebase-admin` only):
 ```bash
 npm run reconcile-stats -- --projectId=lumiowalls
 npm run backfill-search -- --projectId=lumiowalls
+npm run grant-admin -- --email=bigcats@gmail.com
 ```
 
-Both accept `--projectId=dhamma-walls` for Bhim. With no flag they use `NEXT_PUBLIC_LUMIO_FIREBASE_PROJECT_ID`, then the first configured project (`lumiowalls`).
+The first two accept `--projectId=dhamma-walls` for Bhim. With no flag they use `NEXT_PUBLIC_LUMIO_FIREBASE_PROJECT_ID`, then the first configured project (`lumiowalls`). `grant-admin` always targets the Lumio auth project because that is where sign-in happens.
 
 ## Production checklist
 

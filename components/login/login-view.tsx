@@ -80,6 +80,13 @@ export default function LoginView() {
             });
 
             if (!sessionResponse.ok) {
+                const details = (await sessionResponse.json().catch(() => ({}))) as { error?: string };
+                if (details.error === "Too many attempts. Try again shortly.") {
+                    throw new Error(details.error);
+                }
+                if (sessionResponse.status === 401) {
+                    throw new Error("This account is not authorized as an admin.");
+                }
                 throw new Error("Unable to start an admin session. Please try again.");
             }
 
@@ -89,8 +96,13 @@ export default function LoginView() {
             setActiveApp(selectedApp);
             setLoading(false);
         } catch (err) {
-            console.error("Login failed:", err instanceof Error ? err.message : "Unknown error");
-            setError("Invalid credentials or admin access denied.");
+            const message = err instanceof Error ? err.message : "";
+            console.error("Login failed:", message || "Unknown error");
+            const showDetail =
+                message.startsWith("This account") ||
+                message.startsWith("Too many") ||
+                message.startsWith("Unable to start");
+            setError(showDetail ? message : "Invalid credentials or admin access denied.");
             setLoading(false);
         }
     };

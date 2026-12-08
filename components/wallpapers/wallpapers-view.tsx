@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAppStore } from "@/store/app-store";
 import { getWallpapers, deleteWallpaper } from "@/app/actions/wallpapers";
 import { Wallpaper } from "@/types/wallpaper";
+import { invalidateCategoryCache } from "@/hooks/use-categories";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -98,6 +99,7 @@ export default function WallpapersView() {
 
         try {
             await deleteWallpaper(projectId, wallpaperToDelete);
+            invalidateCategoryCache(projectId);
             setDeleteDialogOpen(false);
             setWallpaperToDelete(null);
             reset();
